@@ -1,0 +1,10 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+*.o
+*.obj
+*.out
+*.exe
+*.EXE
+*.jsdos
+.env

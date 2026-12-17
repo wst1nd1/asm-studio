@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#e7eef8">
+  <title>ASM Studio — ассемблер для macOS</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <main class="studio">
+    <header class="masthead">
+      <div class="identity">
+        <span class="mark" aria-hidden="true">&gt;_</span>
+        <div>
+          <h1>ASM Studio</h1>
+          <p>Ассемблер для macOS</p>
+        </div>
+      </div>
+      <div class="connection" id="connection" role="status">
+        <span class="signal" aria-hidden="true"></span>
+        <span id="connection-text">Подключение…</span>
+      </div>
+    </header>
+
+    <div class="workbench">
+      <div class="toolbar">
+        <div class="toolbar-group file-actions">
+          <button type="button" id="open" class="button button-plain">Открыть</button>
+          <input id="file-picker" type="file" accept=".asm,.s,.inc,text/plain" hidden>
+          <button type="button" id="save" class="button button-plain" title="Скачать исходник (⌘S)" disabled>Скачать .asm</button>
+          <span class="divider" aria-hidden="true"></span>
+          <label class="target-picker">
+            <span>Цель</span>
+            <select id="target" aria-label="Архитектура и ассемблер" disabled>
+              <option value="arm64">ARM64 · Clang</option>
+              <option value="nasm">x86-64 · NASM</option>
+              <option value="dos">DOS 16 бит · TASM</option>
+            </select>
+          </label>
+        </div>
+        <div class="toolbar-group build-actions">
+          <button type="button" id="build" class="button button-outline" title="Собрать (⌘⇧Enter)" disabled>Собрать</button>
+          <button type="button" id="run" class="button button-primary" title="Запустить (⌘Enter)" disabled><span class="play" aria-hidden="true"></span>Запустить</button>
+        </div>
+      </div>
+
+      <div class="panels">
+        <section class="editor" aria-label="Редактор ассемблера">
+          <div class="panel-heading editor-heading">
+            <div class="file-tab"><span class="file-glyph" aria-hidden="true">.s</span><input id="filename" aria-label="Имя файла" value="example.asm" maxlength="120" spellcheck="false" disabled></div>
+            <span class="panel-meta">Исходный код</span>
+          </div>
+          <div class="code-grid">
+            <div class="gutter" aria-hidden="true"><pre id="lines"></pre></div>
+            <div class="code-stack">
+              <pre id="highlight" aria-hidden="true"></pre>
+              <textarea id="code" aria-label="Исходный код ассемблера" autocomplete="off" autocapitalize="off" spellcheck="false" wrap="off" disabled></textarea>
+            </div>
+          </div>
+          <div class="editor-foot">
+            <span id="cursor">Строка 1, столбец 1</span>
+            <span>UTF-8</span>
+          </div>
+        </section>
+
+        <section class="terminal" aria-labelledby="terminal-title">
+          <div class="panel-heading terminal-heading">
+            <h2 id="terminal-title"><span class="prompt-icon" aria-hidden="true">&gt;_</span>Терминал</h2>
+            <div class="terminal-actions">
+              <a id="binary" class="terminal-link" download hidden>Скачать .out</a>
+              <button type="button" id="stop" class="terminal-button stop" disabled>Стоп</button>
+              <button type="button" id="clear" class="terminal-button" title="Очистить вывод">Очистить</button>
+            </div>
+          </div>
+          <div class="console-body">
+            <div id="log" class="log" role="log" aria-label="Вывод терминала" tabindex="0"></div>
+            <form id="command-form" class="command">
+              <label id="prompt" for="command">asm&gt;</label>
+              <input id="command" aria-label="Команда терминала" placeholder="Введите help для списка команд" autocomplete="off" autocapitalize="off" spellcheck="false">
+            </form>
+          </div>
+          <div class="terminal-foot">
+            <span id="status" class="run-status" role="status">Готово к сборке</span>
+            <span class="shortcut"><kbd>⌘</kbd><kbd>↵</kbd> запуск</span>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

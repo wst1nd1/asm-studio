@@ -175,3 +175,10 @@ kbd { color: #d8e2fa; font: inherit; border: 1px solid #4d607d; border-radius: 4
   #highlight, #code { padding-inline: 11px; }
   .editor-foot, .terminal-foot { padding-inline: 10px; }
 }
+
+#lab { min-width: 0; max-width: 54%; padding: 6px 7px; border-radius: 7px; border: 1px solid #cbd9ef; background: white; color: #3655a3; font-size: 13px; font-weight: 600; }
+@media (max-width: 450px) {
+  .file-tab { padding-inline: 8px; gap: 5px; }
+  .file-glyph { display: none; }
+  #lab { font-size: 12px; }
+}

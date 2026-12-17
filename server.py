@@ -28,7 +28,7 @@ MAX_OUTPUT = 256 * 1024
 TARGETS = {
     "arm64": (["--arch", "arm64"], "ARM64 / Clang", "example.asm"),
     "nasm": (["--nasm"], "x86-64 / NASM", "example-x86.asm"),
-    "dos": ([], "DOS 16 бит / TASM", "hello-dos.asm"),
+    "dos": ([], "DOS 16 бит / TASM", "LAB4.ASM"),
 }
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -60,7 +60,7 @@ def dos_job(resources, cwd, source, name, binary, run):
         f"echo {marker}BUILT",
     ]
     if run:
-        batch.extend([f"echo {marker}RUN", f"{name}.EXE", "if errorlevel 1 goto fail"])
+        batch.extend([f"echo {marker}RUN", f"{name}.EXE > STUDIO.OUT", "if errorlevel 1 goto fail"])
     batch.extend(["echo.", f"echo {marker}OK", "goto done", ":fail", "echo.", f"echo {marker}FAIL", ":done", ""])
     archive = cwd / "job.jsdos"
     with ZipFile(resources / "TASM.jsdos") as original, ZipFile(archive, "w") as out:
@@ -127,6 +127,7 @@ class Job:
                 os.set_blocking(process.stdin.fileno(), False)
                 self.phase = "run"
 
+        dos_packets = ""
         try:
             with selectors.DefaultSelector() as selector:
                 for pipe, name in ((process.stdout, "stdout"), (process.stderr, "stderr")):
@@ -136,7 +137,16 @@ class Job:
                     for key, _ in selector.select():
                         name, decoder = key.data
                         chunk = os.read(key.fd, 4096)
-                        self.pipe_output(name, decoder.decode(chunk, final=not chunk))
+                        decoded = decoder.decode(chunk, final=not chunk)
+                        if self.dos_resources and name == "stdout":
+                            dos_packets += decoded
+                            while "\n" in dos_packets:
+                                packet, dos_packets = dos_packets.split("\n", 1)
+                                self.dos_output(packet)
+                            if not chunk and dos_packets:
+                                self.dos_output(dos_packets)
+                        else:
+                            self.pipe_output(name, decoded)
                         if not chunk:
                             selector.unregister(key.fileobj)
             return process.wait()
@@ -147,6 +157,16 @@ class Job:
                         pipe.close()
                 self.process = None
 
+    def dos_output(self, packet):
+        try:
+            kind, text = json.loads(packet)
+            if kind == "dos-final":
+                self.add(kind, text[:MAX_OUTPUT])
+            elif kind in ("dos-live", "stdout"):
+                self.pipe_output(kind, text)
+        except (ValueError, TypeError):
+            self.pipe_output("stdout", packet + "\n")
+
     def work(self):
         code = 1
         try:
@@ -154,7 +174,7 @@ class Job:
             self.add("note", f"Сборка {self.filename} · {label}\n")
             if self.dos_resources:
                 command = dos_job(self.dos_resources, self.cwd, self.source, self.dos_name, self.binary, self.run)
-                code = self.execute(command)
+                code = self.execute(command, interactive=self.run)
                 with self.lock:
                     self.built = self.binary.is_file()
             else:
@@ -198,11 +218,20 @@ class Job:
             if self.phase != "run" or self.process is None or self.process.stdin.closed:
                 raise ValueError("Программа не принимает ввод.")
             if value is None:
+                if self.dos_resources:
+                    raise ValueError("Для остановки программы DOS нажми «Стоп».")
                 self.process.stdin.close()
                 return
-            data = (value + "\n").encode("utf-8")
+            if self.dos_resources:
+                try:
+                    data = (value.encode("cp866").hex() + "\n").encode("ascii")
+                except UnicodeEncodeError as error:
+                    raise ValueError("Этот символ отсутствует в кодировке DOS CP866.") from error
+            else:
+                data = (value + "\n").encode("utf-8")
             if len(data) > 512:
-                raise ValueError("Одна строка ввода должна занимать до 512 байт.")
+                limit = 255 if self.dos_resources else 511
+                raise ValueError(f"Одна строка ввода должна занимать не более {limit} байт.")
             try:
                 os.write(self.process.stdin.fileno(), data)
             except BlockingIOError as error:
@@ -308,6 +337,10 @@ class Handler(BaseHTTPRequestHandler):
                 "nasm": shutil.which("nasm") is not None,
                 "dos": self.server.dos_resources is not None,
                 "active": active,
+                "labs": {
+                    str(n): {"name": f"LAB{n}.ASM", "source": (ROOT / f"LAB{n}.ASM").read_text(encoding="utf-8")}
+                    for n in (4, 5, 6, 7)
+                },
                 "examples": {
                     target: {"name": filename, "source": (ROOT / filename).read_text(encoding="utf-8")}
                     for target, (_, _, filename) in TARGETS.items()

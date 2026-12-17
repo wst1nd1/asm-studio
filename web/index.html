@@ -51,7 +51,13 @@
         <section class="editor" aria-label="Редактор ассемблера">
           <div class="panel-heading editor-heading">
             <div class="file-tab"><span class="file-glyph" aria-hidden="true">.s</span><input id="filename" aria-label="Имя файла" value="example.asm" maxlength="120" spellcheck="false" disabled></div>
-            <span class="panel-meta">Исходный код</span>
+            <select id="lab" aria-label="Лабораторные работы" disabled>
+              <option value="">Лабораторные</option>
+              <option value="4">ЛР 4 · Логика</option>
+              <option value="5">ЛР 5 · Символы</option>
+              <option value="6">ЛР 6 · Подпрограммы</option>
+              <option value="7">ЛР 7 · Прерывания</option>
+            </select>
           </div>
           <div class="code-grid">
             <div class="gutter" aria-hidden="true"><pre id="lines"></pre></div>

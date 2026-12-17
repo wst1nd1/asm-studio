@@ -5,6 +5,8 @@ const code = byId("code");
 const highlight = byId("highlight");
 const lines = byId("lines");
 const filename = byId("filename");
+const lab = byId("lab");
+let currentLab = "";
 const target = byId("target");
 const log = byId("log");
 const command = byId("command");
@@ -58,6 +60,7 @@ function print(text, type = "stdout", forceScroll = false) {
   node.textContent = text;
   log.append(node);
   if (follow || forceScroll) log.scrollTop = log.scrollHeight;
+  return node;
 }
 
 const tokenPattern = /(\/\/[^\n]*|;[^\n]*)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(\.[a-z_][\w.]*|@[A-Z][A-Z0-9_]*|\b(?:section|global|extern|default|db|dw|dd|dq|resb|equ)\b)|(\b(?:[xw][0-9]{1,2}|[xw]zr|sp|lr|fp|[re]?(?:ax|bx|cx|dx|si|di|bp|sp)|r(?:[89]|1[0-5])[dwb]?|[abcd][lh])\b)|(\b(?:mov|movz|movk|adrp?|add|sub|mul|ldr[bh]?|str[bh]?|stp|ldp|cbn?z|tbn?z|b|bl|br|ret|push|pop|lea|xor|test|cmp|call|je|jne|jmp|syscall|svc|inc|dec|and|orr|nop)\b)|((?:#)?\b(?:0x[0-9a-f]+|[0-9]+)\b)/gi;
@@ -96,7 +99,8 @@ function position() {
 
 function remember() {
   if (!session) return;
-  drafts[currentTarget] = { name: filename.value, source: code.value };
+  drafts.lab = currentLab;
+  drafts[currentLab ? "lab" + currentLab : currentTarget] = { name: filename.value, source: code.value };
   drafts.target = currentTarget;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveDrafts, 200);
@@ -133,6 +137,7 @@ function updateControls() {
   const busy = starting || job !== null;
   byId("build").disabled = !session || busy;
   byId("run").disabled = !session || busy;
+  lab.disabled = !session?.dos || busy;
   byId("open").disabled = !session;
   byId("stop").disabled = !job;
   byId("target").disabled = !session;
@@ -143,6 +148,9 @@ function updateControls() {
   const running = job?.phase === "run";
   byId("prompt").textContent = running ? "stdin>" : "asm>";
   command.placeholder = running ? "Ввод программы · Enter" : "Введите help для списка команд";
+  if (running && job.target === "dos" && /^lab7\.asm$/i.test(job.filename)) {
+    command.placeholder = "P + Enter — повернуть · 0 + Enter — выйти";
+  }
   command.setAttribute("aria-label", running ? "Ввод программы" : "Команда терминала");
 }
 
@@ -205,7 +213,15 @@ async function start(run, args = []) {
 async function poll(active) {
   try {
     const result = await request("/api/job?id=" + active.id + "&offset=" + active.offset);
-    for (const [type, value] of result.events) print(value, type);
+    for (const [type, value] of result.events) {
+      if (type === "dos-live" || type === "dos-final") {
+        if (!active.dosOutput?.isConnected) active.dosOutput = print("", "stdout");
+        const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 32;
+        if (type === "dos-final") active.dosOutput.textContent = value;
+        else active.dosOutput.append(value);
+        if (follow) log.scrollTop = log.scrollHeight;
+      } else print(value, type);
+    }
     active.offset = result.offset;
     active.phase = result.phase;
     if (result.phase === "done") {
@@ -245,11 +261,15 @@ async function stop() {
 }
 
 async function writeInput(value) {
+  const active = job;
   try {
-    await request("/api/input", { id: job.id, value });
-    print(value === null ? "stdin> [EOF]\n" : "stdin> " + value + "\n", "stdin", true);
+    await request("/api/input", { id: active.id, value });
+    if (active.target !== "dos") {
+      print(value === null ? "stdin> [EOF]\n" : "stdin> " + value + "\n", "stdin", true);
+    }
   } catch (error) {
     report(error);
+    if (typeof value === "string" && !command.value) command.value = value;
   }
 }
 
@@ -295,7 +315,7 @@ function executeLine(value) {
     case "run": start(true, args); break;
     case "stop": stop(); break;
     case "example": {
-      const sample = session.examples[currentTarget];
+      const sample = session.labs[currentLab] || session.examples[currentTarget];
       if (code.value === sample.source && filename.value === sample.name) break;
       if (code.value.trim() && !window.confirm("Заменить текущий код примером?")) break;
       setBuffer(sample);
@@ -373,10 +393,26 @@ code.addEventListener("keydown", (event) => {
 });
 
 filename.addEventListener("input", () => { remember(); updateControls(); });
+function loadLab(number) {
+  currentLab = lab.value = number;
+  const original = session.labs[number];
+  setBuffer(original ? drafts["lab" + number] || original :
+    drafts[currentTarget] || session.examples[currentTarget]);
+}
+
+lab.addEventListener("change", () => {
+  remember();
+  if (lab.value && currentTarget !== "dos") selectDos();
+  loadLab(lab.value);
+  remember();
+  setStatus("Готово");
+  if (currentLab === "7") print("ЛР 7 · После запуска введи P и нажми Enter для поворота строк. Для выхода введи 0 и нажми Enter.\n", "note", true);
+});
+
 target.addEventListener("change", () => {
   remember();
   currentTarget = target.value;
-  setBuffer(drafts[currentTarget] || session.examples[currentTarget]);
+  loadLab("");
   remember();
 });
 byId("build").addEventListener("click", () => {
@@ -400,13 +436,14 @@ byId("file-picker").addEventListener("change", async (event) => {
     const source = await file.text();
     if (source.includes("\0")) throw new Error("Выбери текстовый исходник ассемблера.");
     const fileTarget = session.dos && isDosSource(source) ? "dos" : currentTarget;
-    const current = fileTarget === currentTarget ? { source: code.value } : drafts[fileTarget];
+    const current = !currentLab && fileTarget === currentTarget ? { source: code.value } : drafts[fileTarget];
     if (current?.source.trim() && current.source !== source && current.source !== session.examples[fileTarget].source &&
         !window.confirm("Заменить текущий код выбранным файлом?")) return;
     if (fileTarget !== currentTarget) {
       remember();
       selectDos();
     }
+    currentLab = lab.value = "";
     setBuffer({ name: file.name, source });
     remember();
     code.focus();
@@ -443,7 +480,7 @@ async function initialize() {
     if (!session.dos) target.querySelector('[value="dos"]').textContent += " (нужен TASM)";
     connection("Локально · " + (session.arch === "arm64" ? "ARM64" : "x86-64"), "online");
     code.disabled = filename.disabled = false;
-    setBuffer(drafts[currentTarget] || session.examples[currentTarget]);
+    loadLab(currentTarget === "dos" && Object.hasOwn(session.labs, drafts.lab) ? drafts.lab : "");
     print("Готово. Нажми «Запустить» или введи run.\nКоманда help покажет возможности терминала.\n\n", "note");
     if (session.active) {
       job = { ...session.active, offset: 0 };

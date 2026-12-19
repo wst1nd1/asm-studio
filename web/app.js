@@ -89,11 +89,13 @@ function drawEditor() {
 function syncScroll() {
   highlight.scrollTop = code.scrollTop;
   highlight.scrollLeft = code.scrollLeft;
-  lines.scrollTop = code.scrollTop;
+  // The gutter clips the line numbers. Move them by the editor's exact offset.
+  lines.style.transform = "translateY(" + (-code.scrollTop) + "px)";
 }
 
 function position() {
-  const before = code.value.slice(0, code.selectionStart).split("\n");
+  const caret = code.selectionDirection === "backward" ? code.selectionStart : code.selectionEnd;
+  const before = code.value.slice(0, caret).split("\n");
   byId("cursor").textContent = "Строка " + before.length + ", столбец " + (before.at(-1).length + 1);
 }
 
@@ -379,6 +381,7 @@ const contentChanged = () => {
 };
 code.addEventListener("input", contentChanged);
 code.addEventListener("scroll", syncScroll);
+code.addEventListener("selectionchange", position);
 code.addEventListener("select", position);
 code.addEventListener("click", position);
 code.addEventListener("keyup", position);

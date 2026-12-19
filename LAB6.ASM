@@ -1,4 +1,4 @@
-; Lab 6, variant 14. Find the first occurrence of a substring.
+; ЛР 6, вариант 14. Ищем первое вхождение подстроки с учётом регистра.
 MAX_LEN EQU 80
 
 data segment
@@ -7,6 +7,8 @@ data segment
     FOUND_MSG     db 13,10,'First position: $'
     NOT_FOUND_MSG db 13,10,'Not found.$'
     NEWLINE       db 13,10,'$'
+    ; Для каждой строки выделен буфер DOS. По смещению +1 лежит длина,
+    ; а с +2 начинаются введённые символы.
     TEXT_BUFFER   db MAX_LEN+1, 0, (MAX_LEN+1) dup (?)
     SEARCH_BUFFER db MAX_LEN+1, 0, (MAX_LEN+1) dup (?)
 data ends
@@ -23,6 +25,7 @@ START:
     mov es, ax
 
 NEXT_PAIR:
+    ; Читаем текст, затем подстроку. Пустой ввод на любом шаге завершает программу.
     lea dx, TEXT_PROMPT
     lea bx, TEXT_BUFFER
     call READ_LINE
@@ -35,6 +38,8 @@ NEXT_PAIR:
     cmp byte ptr SEARCH_BUFFER+1, 0
     je QUIT
 
+    ; Передаём в подпрограмму адреса первых символов в SI и DI,
+    ; длину текста в CX, длину подстроки в DX.
     lea si, TEXT_BUFFER+2
     lea di, SEARCH_BUFFER+2
     xor cx, cx
@@ -42,9 +47,11 @@ NEXT_PAIR:
     xor dx, dx
     mov dl, SEARCH_BUFFER+1
     call FIND_SUBSTRING
+    ; OR проверяет AX на ноль, сохраняя его значение. Ноль означает, что совпадений нет.
     or ax, ax
     jz SHOW_NOT_FOUND
 
+    ; Сохраняем найденную позицию в стеке, так как функция вывода меняет AH.
     push ax
     lea dx, FOUND_MSG
     mov ah, 09h
@@ -59,6 +66,7 @@ SHOW_NOT_FOUND:
     int 21h
 
 SHOW_NEWLINE:
+    ; После вывода результата переходим на новую строку и запрашиваем следующую пару.
     lea dx, NEWLINE
     mov ah, 09h
     int 21h
@@ -71,12 +79,14 @@ QUIT:
     mov ax, 4C00h
     int 21h
 
-; DS:DX = prompt. DS:BX = DOS buffered-input record.
+; READ_LINE получает адрес приглашения в DX и адрес буфера в BX.
+; Функция 09h выводит приглашение, затем 0Ah читает строку по адресу DS:DX.
 READ_LINE proc near
     push bx
     mov ah, 09h
     int 21h
     pop bx
+    ; Сбрасываем длину предыдущего ввода перед повторным использованием буфера.
     mov byte ptr [bx+1], 0
     mov dx, bx
     mov ah, 0Ah
@@ -84,29 +94,33 @@ READ_LINE proc near
     ret
 READ_LINE endp
 
-; DS:SI / CX = text address and length.
-; ES:DI / DX = substring address and length.
-; Returns one-based position in AX, or zero if there is no match.
-; Preserves BX, CX, DX, SI and DI.
+; FIND_SUBSTRING возвращает в AX позицию с единицы или 0 при неудаче.
+; Сохраняем регистры, которые изменим при поиске.
 FIND_SUBSTRING proc near
     push bx
     push cx
     push si
     push di
 
+    ; Заранее задаём результат 0. Если подстрока пуста или длиннее текста, поиск закончен.
     xor ax, ax
     or dx, dx
     jz FIND_DONE
     cmp cx, dx
     jb FIND_DONE
 
+    ; Число возможных начал равно длине текста минус длина подстроки плюс 1.
+    ; Например, для banana и ana проверяем позиции с 1 по 4.
     mov bx, cx
     sub bx, dx
-    inc bx                ; Number of possible starting positions.
+    inc bx
     mov ax, 1
     cld
 
 COMPARE_AT_POSITION:
+    ; Сохраняем оба адреса, потому что CMPSB сдвигает SI и DI.
+    ; REPE сравнивает до первого различия или пока не проверит все DX байтов.
+    ; POP восстанавливает адреса и сохраняет флаг равенства для JE.
     push si
     push di
     mov cx, dx
@@ -115,6 +129,8 @@ COMPARE_AT_POSITION:
     pop si
     je FIND_DONE
 
+    ; При несовпадении сдвигаемся на один символ, чтобы не пропустить перекрытия.
+    ; AX хранит номер позиции, BX отсчитывает оставшиеся попытки.
     inc si
     inc ax
     dec bx
@@ -122,6 +138,7 @@ COMPARE_AT_POSITION:
     xor ax, ax
 
 FIND_DONE:
+    ; Извлекаем регистры в обратном порядке. RET возвращает управление после CALL.
     pop di
     pop si
     pop cx
@@ -129,7 +146,7 @@ FIND_DONE:
     ret
 FIND_SUBSTRING endp
 
-; AX = unsigned number. Print its decimal digits.
+; PRINT_UNSIGNED выводит число из AX в десятичной записи.
 PRINT_UNSIGNED proc near
     push ax
     push bx
@@ -139,6 +156,8 @@ PRINT_UNSIGNED proc near
     mov bx, 10
     xor cx, cx
 NEXT_DIGIT:
+    ; Делим DX:AX на 10. Частное остаётся в AX, остаток в DX даёт очередную
+    ; цифру справа. Кладём цифры в стек и считаем их в CX.
     xor dx, dx
     div bx
     push dx
@@ -147,6 +166,8 @@ NEXT_DIGIT:
     jnz NEXT_DIGIT
 
 PRINT_DIGIT:
+    ; Из стека первой выходит старшая цифра. Прибавляем код символа 0
+    ; и печатаем каждую цифру функцией DOS 02h.
     pop dx
     add dl, '0'
     mov ah, 02h
